@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhotoCCCD Studio — Sắp xếp & In 2 mặt CCCD/GPLX chuẩn A4, A5</title>
+  <script>
+    if (location.pathname === '/in-an-app') {
+      history.replaceState(null, '', '/in-an-app/' + location.search + location.hash);
+    }
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <circle cx="9" cy="10" r="2"/>
+          <path d="M15 8h2"/>
+          <path d="M15 12h2"/>
+          <path d="M7 16h10"/>
+        </svg>
+      </div>
+      <div>
+        <h1>PhotoCCCD Studio</h1>
+        <p class="subtitle">Tự cắt phẳng &amp; sắp bố cục 2 mặt CCCD / GPLX chuẩn A4, A5</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span class="privacy-pill" title="Toàn bộ ảnh được xử lý cục bộ trên trình duyệt của bạn">
+        🔒 Xử lý 100% trên trình duyệt
+      </span>
+      <button id="btnPrint" class="btn btn-secondary" type="button" disabled>
+        In trực tiếp
+      </button>
+      <button id="btnDownloadPng" class="btn btn-secondary" type="button" disabled>
+        Tải PNG
+      </button>
+      <button id="btnDownloadPdf" class="btn btn-primary" type="button" disabled>
+        Tải về PDF
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace no-print">
+    <!-- Left Sidebar Controls -->
+    <aside class="sidebar">
+      <!-- Step 1: Upload -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>1. Ảnh 2 mặt giấy tờ</h2>
+          <div class="panel-header-actions">
+            <label class="link-btn" for="multiInput" title="Chọn 2 ảnh cùng lúc (Mặt trước &amp; Mặt sau)">
+              Chọn 2 ảnh
+            </label>
+            <input id="multiInput" type="file" accept="image/*" multiple hidden />
+            <button id="btnSwapSides" class="link-btn" type="button" title="Đổi chỗ mặt trước và mặt sau">
+              ⇄ Đổi mặt
+            </button>
+          </div>
+        </div>
+
+        <div class="upload-grid">
+          <!-- Front slot -->
+          <div class="upload-slot" data-side="front" id="dropFront">
+            <input id="inputFront" type="file" accept="image/*" hidden />
+            <div class="slot-empty" id="emptyFront">
+              <div class="slot-plus">+</div>
+              <div class="slot-title">Mặt trước</div>
+              <div class="slot-hint">Kéo thả hoặc nhấn chọn</div>
+            </div>
+            <div class="slot-filled hidden" id="filledFront">
+              <div class="slot-thumb-wrap">
+                <img id="thumbFront" alt="Mặt trước đã căn chỉnh" />
+                <span class="detect-badge" id="badgeFront">Đã tự căn</span>
+              </div>
+              <div class="slot-bar">
+                <span class="slot-label">Mặt trước</span>
+                <div class="slot-btns">
+                  <button type="button" class="mini-btn" data-action="edit" data-side="front">Chỉnh 4 góc</button>
+                  <button type="button" class="mini-btn" data-action="rotate" data-side="front" title="Xoay 90°">↻</button>
+                  <button type="button" class="mini-btn" data-action="replace" data-side="front" title="Chọn ảnh khác">↺</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Back slot -->
+          <div class="upload-slot" data-side="back" id="dropBack">
+            <input id="inputBack" type="file" accept="image/*" hidden />
+            <div class="slot-empty" id="emptyBack">
+              <div class="slot-plus">+</div>
+              <div class="slot-title">Mặt sau</div>
+              <div class="slot-hint">Kéo thả hoặc nhấn chọn</div>
+            </div>
+            <div class="slot-filled hidden" id="filledBack">
+              <div class="slot-thumb-wrap">
+                <img id="thumbBack" alt="Mặt sau đã căn chỉnh" />
+                <span class="detect-badge" id="badgeBack">Đã tự căn</span>
+              </div>
+              <div class="slot-bar">
+                <span class="slot-label">Mặt sau</span>
+                <div class="slot-btns">
+                  <button type="button" class="mini-btn" data-action="edit" data-side="back">Chỉnh 4 góc</button>
+                  <button type="button" class="mini-btn" data-action="rotate" data-side="back" title="Xoay 90°">↻</button>
+                  <button type="button" class="mini-btn" data-action="replace" data-side="back" title="Chọn ảnh khác">↺</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 2: Filter & Enhance -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>2. Chất lượng &amp; Màu in</h2>
+          <button id="btnResetEnhance" class="link-btn" type="button">Mặc định</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Chế độ màu">
+          <button type="button" class="seg-btn active" data-filter="original">Ảnh gốc</button>
+          <button type="button" class="seg-btn" data-filter="scan">Scan sáng rõ</button>
+          <button type="button" class="seg-btn" data-filter="bw">Photo Trắng Đen</button>
+        </div>
+
+        <div class="sliders-row">
+          <label class="slider-field">
+            <span>Độ sáng <strong id="valBrightness">0</strong></span>
+            <input id="rangeBrightness" type="range" min="-40" max="40" value="0" />
+          </label>
+          <label class="slider-field">
+            <span>Tương phản <strong id="valContrast">0</strong></span>
+            <input id="rangeContrast" type="range" min="-40" max="40" value="0" />
+          </label>
+        </div>
+      </section>
+
+      <!-- Step 3: Paper & Layout -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>3. Khổ giấy &amp; Bố cục</h2>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <span class="field-label">Khổ giấy</span>
+            <div class="segmented" id="paperGroup">
+              <button type="button" class="seg-btn active" data-paper="A4">A4</button>
+              <button type="button" class="seg-btn" data-paper="A5">A5</button>
+            </div>
+          </div>
+          <div>
+            <span class="field-label">Hướng giấy</span>
+            <div class="segmented" id="orientGroup">
+              <button type="button" class="seg-btn active" data-orient="portrait">Dọc</button>
+              <button type="button" class="seg-btn" data-orient="landscape">Ngang</button>
+            </div>
+          </div>
+        </div>
+
+        <span class="field-label mt-12">Kiểu sắp xếp 2 mặt</span>
+        <div class="layout-grid" id="layoutPresets">
+          <button type="button" class="layout-card active" data-layout="vertical_center">
+            <div class="layout-icon icon-vcenter">
+              <span></span><span></span>
+            </div>
+            <div>
+              <div class="layout-name">Trên – Dưới (Giữa)</div>
+              <div class="layout-desc">Chuẩn hồ sơ photo</div>
+            </div>
+          </button>
+
+          <button type="button" class="layout-card" data-layout="vertical_top_half">
+            <div class="layout-icon icon-vtop">
+              <span></span><span></span>
+            </div>
+            <div>
+              <div class="layout-name">Nửa trên trang</div>
+              <div class="layout-desc">Chừa chỗ ký / ghi chú</div>
+            </div>
+          </button>
+
+          <button type="button" class="layout-card" data-layout="side_by_side">
+            <div class="layout-icon icon-side">
+              <span></span><span></span>
+            </div>
+            <div>
+              <div class="layout-name">Song song Trái–Phải</div>
+              <div class="layout-desc">Hợp A5 ngang / A4</div>
+            </div>
+          </button>
+
+          <button type="button" class="layout-card" data-layout="two_sets">
+            <div class="layout-icon icon-twosets">
+              <span></span><span></span><span></span><span></span>
+            </div>
+            <div>
+              <div class="layout-name">2 bộ / trang</div>
+              <div class="layout-desc">Tiết kiệm giấy cắt đôi</div>
+            </div>
+          </button>
+        </div>
+
+        <span class="field-label mt-12">Kích thước thẻ khi in</span>
+        <div class="segmented" id="scaleGroup">
+          <button type="button" class="seg-btn active" data-scale="1">1:1 Thật</button>
+          <button type="button" class="seg-btn" data-scale="1.15">115%</button>
+          <button type="button" class="seg-btn" data-scale="1.25">125% Photo</button>
+          <button type="button" class="seg-btn" data-scale="1.4">140% Lớn</button>
+        </div>
+
+        <div class="sliders-row mt-12">
+          <label class="slider-field full">
+            <span>Khoảng cách giữa 2 mặt <strong id="valGap">12 mm</strong></span>
+            <input id="rangeGap" type="range" min="4" max="30" value="12" />
+          </label>
+        </div>
+
+        <div class="toggles">
+          <label class="checkbox-row">
+            <input id="chkBorder" type="checkbox" checked />
+            <span>Viền khung mảnh quanh thẻ</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="chkLabels" type="checkbox" />
+            <span>Hiện chữ “MẶT TRƯỚC / MẶT SAU”</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="chkGuides" type="checkbox" checked />
+            <span>Dấu căn cắt &amp; đường chia nửa trang</span>
+          </label>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Preview Canvas Area -->
+    <section class="preview-stage">
+      <div class="preview-meta">
+        <span id="metaPaper">A4 Dọc (210 × 297 mm)</span>
+        <span class="dot">•</span>
+        <span id="metaCardSize">Mỗi mặt: 85.6 × 54.0 mm (100%)</span>
+        <span id="metaWarning" class="warn-tag hidden"></span>
+      </div>
+
+      <div class="paper-viewport">
+        <div class="paper-sheet" id="paperSheet">
+          <canvas id="previewCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Hidden print target for exact 1:1 window.print() -->
+  <div id="printContainer" class="print-only">
+    <img id="printImage" alt="Bản in CCCD/GPLX" />
+  </div>
+
+  <!-- 4-Corner Perspective Editor Modal -->
+  <div id="cornerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTitle">Căn chỉnh 4 góc thẻ</h3>
+          <p>Kéo 4 điểm tròn vào đúng 4 góc của thẻ để tự kéo thẳng phối cảnh</p>
+        </div>
+        <button id="btnCloseModal" type="button" class="icon-close" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="corner-stage" id="cornerStage">
+          <canvas id="cornerCanvas"></canvas>
+          <svg id="cornerOverlay" class="corner-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <polygon id="cornerPolygon" points="0,0 100,0 100,100 0,100" />
+          </svg>
+          <div class="corner-handle" data-idx="0" title="Góc trên-trái">1</div>
+          <div class="corner-handle" data-idx="1" title="Góc trên-phải">2</div>
+          <div class="corner-handle" data-idx="2" title="Góc dưới-phải">3</div>
+          <div class="corner-handle" data-idx="3" title="Góc dưới-trái">4</div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="modal-footer-left">
+          <button id="btnModalAuto" type="button" class="btn btn-secondary">Tự nhận diện lại</button>
+          <button id="btnModalFull" type="button" class="btn btn-secondary">Chọn cả ảnh</button>
+          <button id="btnModalRotate" type="button" class="btn btn-secondary">Xoay 90°</button>
+        </div>
+        <div class="modal-footer-right">
+          <button id="btnModalCancel" type="button" class="btn btn-secondary">Hủy</button>
+          <button id="btnModalApply" type="button" class="btn btn-primary">Áp dụng &amp; Cắt phẳng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
