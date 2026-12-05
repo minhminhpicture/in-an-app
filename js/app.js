@@ -45,6 +45,12 @@ const els = {
   btnPrint: document.getElementById('btnPrint'),
   btnDownloadPng: document.getElementById('btnDownloadPng'),
   btnDownloadPdf: document.getElementById('btnDownloadPdf'),
+  btnMobilePrint: document.getElementById('btnMobilePrint'),
+  btnMobilePng: document.getElementById('btnMobilePng'),
+  btnMobilePdf: document.getElementById('btnMobilePdf'),
+  btnMobileGoPreview: document.getElementById('btnMobileGoPreview'),
+  mobileTabBadge: document.getElementById('mobileTabBadge'),
+  workspace: document.querySelector('.workspace'),
   btnResetEnhance: document.getElementById('btnResetEnhance'),
   rangeBrightness: document.getElementById('rangeBrightness'),
   rangeContrast: document.getElementById('rangeContrast'),
@@ -295,10 +301,30 @@ function bindControls() {
     renderAll();
   });
 
-  // Exports
+  // Exports (Desktop + Mobile Sticky Bar)
   els.btnDownloadPdf.addEventListener('click', handleDownloadPdf);
   els.btnDownloadPng.addEventListener('click', handleDownloadPng);
   els.btnPrint.addEventListener('click', handlePrint);
+  els.btnMobilePdf?.addEventListener('click', handleDownloadPdf);
+  els.btnMobilePng?.addEventListener('click', handleDownloadPng);
+  els.btnMobilePrint?.addEventListener('click', handlePrint);
+
+  // Mobile Tab Switcher (edit <-> preview)
+  document.querySelectorAll('[data-mobile-tab]').forEach((tab) => {
+    tab.addEventListener('click', () => setMobileTab(tab.dataset.mobileTab));
+  });
+  els.btnMobileGoPreview?.addEventListener('click', () => setMobileTab('preview'));
+}
+
+function setMobileTab(tabName) {
+  if (!els.workspace) return;
+  els.workspace.dataset.mobileView = tabName;
+  document.querySelectorAll('[data-mobile-tab]').forEach((t) => {
+    t.classList.toggle('active', t.dataset.mobileTab === tabName);
+  });
+  if (tabName === 'preview') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 function renderAll() {
@@ -362,6 +388,9 @@ function renderPreviewPage() {
 
   const orientLabel = state.config.orientation === 'landscape' ? 'Ngang' : 'Dọc';
   els.metaPaper.textContent = `${state.config.paper} ${orientLabel} (${layoutInfo.pageW} × ${layoutInfo.pageH} mm)`;
+  if (els.mobileTabBadge) {
+    els.mobileTabBadge.textContent = `${state.config.paper} ${orientLabel}`;
+  }
 
   const pct = Math.round(layoutInfo.effectiveScale * 100);
   els.metaCardSize.textContent = `Mỗi mặt: ${layoutInfo.cardW.toFixed(1)} × ${layoutInfo.cardH.toFixed(1)} mm (${pct}%)`;
@@ -379,6 +408,9 @@ function updateExportButtons() {
   els.btnDownloadPdf.disabled = !hasAny;
   els.btnDownloadPng.disabled = !hasAny;
   els.btnPrint.disabled = !hasAny;
+  if (els.btnMobilePdf) els.btnMobilePdf.disabled = !hasAny;
+  if (els.btnMobilePng) els.btnMobilePng.disabled = !hasAny;
+  if (els.btnMobilePrint) els.btnMobilePrint.disabled = !hasAny;
 }
 
 function renderExportCanvas(dpi = 300) {
@@ -419,10 +451,17 @@ function handlePrint() {
   const sizeSpec = `${state.config.paper} ${state.config.orientation}`;
   styleTag.textContent = `@media print { @page { size: ${sizeSpec}; margin: 0; } }`;
 
-  els.printImage.onload = () => {
+  let printed = false;
+  const triggerPrint = () => {
+    if (printed) return;
+    printed = true;
     window.print();
   };
+  els.printImage.onload = triggerPrint;
   els.printImage.src = dataUrl;
+  if (els.printImage.complete && typeof els.printImage.decode === 'function') {
+    els.printImage.decode().then(triggerPrint).catch(() => {});
+  }
 }
 
 // --- 4-Corner Perspective Editor Modal ---

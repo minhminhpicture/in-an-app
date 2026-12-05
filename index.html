@@ -2,8 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PhotoCCCD Studio — Sắp xếp & In 2 mặt CCCD/GPLX chuẩn A4, A5</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>PhotoCCCD Studio — Sắp xếp &amp; In 2 mặt CCCD/GPLX chuẩn A4, A5</title>
   <script>
     if (location.pathname === '/in-an-app') {
       history.replaceState(null, '', '/in-an-app/' + location.search + location.hash);
@@ -45,7 +48,17 @@
     </div>
   </header>
 
-  <main class="workspace no-print">
+  <!-- Mobile View Switcher (<= 767px) -->
+  <nav class="mobile-tabs no-print" aria-label="Chuyển chế độ xem trên điện thoại">
+    <button type="button" class="mobile-tab active" data-mobile-tab="edit">
+      Tùy chỉnh &amp; Ảnh
+    </button>
+    <button type="button" class="mobile-tab" data-mobile-tab="preview">
+      Xem trước <span id="mobileTabBadge" class="tab-pill">A4 Dọc</span>
+    </button>
+  </nav>
+
+  <main class="workspace no-print" data-mobile-view="edit">
     <!-- Left Sidebar Controls -->
     <aside class="sidebar">
       <!-- Step 1: Upload -->
@@ -235,6 +248,10 @@
           </label>
         </div>
       </section>
+
+      <button id="btnMobileGoPreview" type="button" class="btn btn-secondary mobile-only-btn">
+        Xem bố cục trang A4/A5 →
+      </button>
     </aside>
 
     <!-- Right Preview Canvas Area -->
@@ -253,6 +270,19 @@
       </div>
     </section>
   </main>
+
+  <!-- Mobile Sticky Bottom Action Bar (<= 767px) -->
+  <div class="mobile-action-bar no-print">
+    <button id="btnMobilePrint" class="btn btn-secondary" type="button" disabled>
+      In
+    </button>
+    <button id="btnMobilePng" class="btn btn-secondary" type="button" disabled>
+      PNG
+    </button>
+    <button id="btnMobilePdf" class="btn btn-primary mobile-pdf-btn" type="button" disabled>
+      Tải về PDF
+    </button>
+  </div>
 
   <!-- Hidden print target for exact 1:1 window.print() -->
   <div id="printContainer" class="print-only">
