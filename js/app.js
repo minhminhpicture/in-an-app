@@ -1,6 +1,7 @@
 import {
   loadImageFromFile,
   detectCardCorners,
+  classifyQuad,
   warpAndEnhanceCard,
 } from './card-detector.js';
 import {
@@ -15,10 +16,11 @@ import {
 
 const state = {
   cards: {
-    front: null, // { img, corners, confidence, rotationDeg, processedCanvas }
+    front: null, // { img, corners, confidence, docType, rotationDeg, processedCanvas }
     back: null,
   },
   config: {
+    docModeSelection: 'auto', // 'auto' | 'id_card' | 'paper_a4_a5'
     paper: 'A4',
     orientation: 'portrait',
     layout: 'vertical_center',
@@ -30,6 +32,7 @@ const state = {
     showBorder: true,
     showLabels: false,
     showCutGuides: true,
+    showStampZone: true,
   },
   modal: {
     side: null,
@@ -61,6 +64,15 @@ const els = {
   chkBorder: document.getElementById('chkBorder'),
   chkLabels: document.getElementById('chkLabels'),
   chkGuides: document.getElementById('chkGuides'),
+  chkStampZone: document.getElementById('chkStampZone'),
+  docTypeDetected: document.getElementById('docTypeDetected'),
+  btnCertPreset: document.getElementById('btnCertPreset'),
+  btnRulesGuide: document.getElementById('btnRulesGuide'),
+  btnRulesGuideMobile: document.getElementById('btnRulesGuideMobile'),
+  rulesModal: document.getElementById('rulesModal'),
+  btnCloseRules: document.getElementById('btnCloseRules'),
+  btnRulesOk: document.getElementById('btnRulesOk'),
+  btnRulesApplyCert: document.getElementById('btnRulesApplyCert'),
   previewCanvas: document.getElementById('previewCanvas'),
   paperSheet: document.getElementById('paperSheet'),
   metaPaper: document.getElementById('metaPaper'),
@@ -163,16 +175,30 @@ async function handleFileUpload(side, file) {
   try {
     const img = await loadImageFromFile(file);
     const detection = detectCardCorners(img);
-    // If card was photographed vertically (portrait card), rotate 90deg automatically to landscape
+    // If ID card was photographed vertically, rotate 90deg automatically to landscape
     const initialRotation = detection.isPortraitCard ? 90 : 0;
 
     state.cards[side] = {
       img,
       corners: detection.corners,
       confidence: detection.confidence,
+      docType: detection.docType,
       rotationDeg: initialRotation,
       processedCanvas: null,
     };
+
+    // Smart auto-layout suggestion when uploading A4/A5/Passport single sheet
+    if (state.config.docModeSelection === 'auto') {
+      const effectiveDocMode = getEffectiveDocMode();
+      if (effectiveDocMode !== 'id_card' && (!state.cards.front || !state.cards.back)) {
+        state.config.layout = 'fit_single';
+        syncLayoutButtons();
+      } else if (effectiveDocMode === 'id_card' && state.config.layout === 'fit_single') {
+        state.config.layout = 'vertical_center';
+        syncLayoutButtons();
+      }
+    }
+
     reprocessSide(side);
     renderAll();
   } catch (err) {
@@ -181,14 +207,28 @@ async function handleFileUpload(side, file) {
   }
 }
 
+function getEffectiveDocMode() {
+  if (state.config.docModeSelection !== 'auto') {
+    return state.config.docModeSelection;
+  }
+  const fType = state.cards.front?.docType;
+  const bType = state.cards.back?.docType;
+  if (fType === 'id_card' || bType === 'id_card') return 'id_card';
+  if (fType === 'paper_a4_a5' || bType === 'paper_a4_a5') return 'paper_a4_a5';
+  if (fType === 'custom' || bType === 'custom') return 'custom';
+  return 'id_card';
+}
+
 function reprocessSide(side) {
   const card = state.cards[side];
   if (!card) return;
+  const effectiveDocMode = getEffectiveDocMode();
   card.processedCanvas = warpAndEnhanceCard(card.img, card.corners, {
     rotationDeg: card.rotationDeg,
     filter: state.config.filter,
     brightness: state.config.brightness,
     contrast: state.config.contrast,
+    docMode: effectiveDocMode,
     targetWidth: 1284,
   });
 }
@@ -301,6 +341,38 @@ function bindControls() {
     renderAll();
   });
 
+  els.chkStampZone?.addEventListener('change', () => {
+    state.config.showStampZone = els.chkStampZone.checked;
+    renderAll();
+  });
+
+  // Document type mode selector
+  document.querySelectorAll('[data-doc-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-doc-mode]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.config.docModeSelection = btn.dataset.docMode;
+      reprocessAllCards();
+      renderAll();
+    });
+  });
+
+  // 1-click Vietnam Certification Preset (NĐ 23/2015 & 07/2025)
+  els.btnCertPreset?.addEventListener('click', applyCertA4Preset);
+
+  // Vietnam Rules Modal
+  const openRules = () => els.rulesModal?.classList.remove('hidden');
+  const closeRules = () => els.rulesModal?.classList.add('hidden');
+  els.btnRulesGuide?.addEventListener('click', openRules);
+  els.btnRulesGuideMobile?.addEventListener('click', openRules);
+  els.btnCloseRules?.addEventListener('click', closeRules);
+  els.btnRulesOk?.addEventListener('click', closeRules);
+  els.rulesModal?.querySelector('.modal-backdrop')?.addEventListener('click', closeRules);
+  els.btnRulesApplyCert?.addEventListener('click', () => {
+    applyCertA4Preset();
+    closeRules();
+  });
+
   // Exports (Desktop + Mobile Sticky Bar)
   els.btnDownloadPdf.addEventListener('click', handleDownloadPdf);
   els.btnDownloadPng.addEventListener('click', handleDownloadPng);
@@ -327,10 +399,57 @@ function setMobileTab(tabName) {
   }
 }
 
+function syncLayoutButtons() {
+  document.querySelectorAll('[data-layout]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.layout === state.config.layout);
+  });
+}
+
+function applyCertA4Preset() {
+  state.config.paper = 'A4';
+  state.config.orientation = 'portrait';
+  state.config.layout = 'vertical_top_half';
+  state.config.scale = 1.0;
+  state.config.gapMm = 12;
+  state.config.showBorder = true;
+  state.config.showLabels = false;
+  state.config.showStampZone = true;
+
+  document.querySelectorAll('[data-paper]').forEach((b) => b.classList.toggle('active', b.dataset.paper === 'A4'));
+  document.querySelectorAll('[data-orient]').forEach((b) => b.classList.toggle('active', b.dataset.orient === 'portrait'));
+  syncLayoutButtons();
+  document.querySelectorAll('[data-scale]').forEach((b) => b.classList.toggle('active', Number(b.dataset.scale) === 1));
+  els.rangeGap.value = '12';
+  els.valGap.textContent = '12 mm';
+  els.chkBorder.checked = true;
+  els.chkLabels.checked = false;
+  if (els.chkStampZone) els.chkStampZone.checked = true;
+
+  renderAll();
+}
+
 function renderAll() {
+  renderDocTypeBadge();
   renderSlotThumbnails();
   renderPreviewPage();
   updateExportButtons();
+}
+
+function renderDocTypeBadge() {
+  if (!els.docTypeDetected) return;
+  const hasCards = state.cards.front || state.cards.back;
+  const mode = getEffectiveDocMode();
+  if (!hasCards && state.config.docModeSelection === 'auto') {
+    els.docTypeDetected.textContent = 'Nhận diện tự động';
+    return;
+  }
+  const labels = {
+    id_card: 'Thẻ ID-1 (85.6 × 54 mm)',
+    paper_a4_a5: 'Giấy tờ A4/A5 / Hộ chiếu',
+    custom: 'Tài liệu tỷ lệ tự do',
+  };
+  const prefix = state.config.docModeSelection === 'auto' ? 'Tự nhận diện: ' : 'Đang chọn: ';
+  els.docTypeDetected.textContent = prefix + (labels[mode] || 'Thẻ ID-1');
 }
 
 function renderSlotThumbnails() {
@@ -368,9 +487,10 @@ function renderPreviewPage() {
     front: state.cards.front?.processedCanvas || null,
     back: state.cards.back?.processedCanvas || null,
   };
+  const docMode = getEffectiveDocMode();
 
   const { canvas, layoutInfo } = renderPageCanvas(
-    { ...state.config, isExport: false },
+    { ...state.config, docMode, isExport: false },
     cardsForRender,
     120
   );
@@ -418,7 +538,8 @@ function renderExportCanvas(dpi = 300) {
     front: state.cards.front?.processedCanvas || null,
     back: state.cards.back?.processedCanvas || null,
   };
-  return renderPageCanvas({ ...state.config, isExport: true }, cardsForRender, dpi);
+  const docMode = getEffectiveDocMode();
+  return renderPageCanvas({ ...state.config, docMode, isExport: true }, cardsForRender, dpi);
 }
 
 function handleDownloadPdf() {
@@ -565,9 +686,13 @@ function bindModal() {
   els.btnModalApply.addEventListener('click', () => {
     const side = state.modal.side;
     if (!side || !state.cards[side]) return;
-    state.cards[side].corners = state.modal.draftCorners.map((c) => ({ ...c }));
-    state.cards[side].rotationDeg = state.modal.draftRotation;
-    state.cards[side].confidence = 'high';
+    const card = state.cards[side];
+    card.corners = state.modal.draftCorners.map((c) => ({ ...c }));
+    card.rotationDeg = state.modal.draftRotation;
+    card.confidence = 'high';
+    const natW = card.img.naturalWidth || card.img.width;
+    const natH = card.img.naturalHeight || card.img.height;
+    card.docType = classifyQuad(card.corners, natW, natH).docType;
     reprocessSide(side);
     renderAll();
     closeCornerModal();

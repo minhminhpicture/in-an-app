@@ -1084,6 +1084,101 @@ label {
   }
 }
 
+/* Document Mode & Vietnam Rules Modal */
+.btn-ghost {
+  background: transparent;
+  color: var(--primary);
+  border-color: transparent;
+}
+.btn-ghost:hover {
+  background: var(--primary-soft);
+}
+
+.doc-mode-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.doc-mode-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.doc-detected-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.layout-card.full-span {
+  grid-column: 1 / -1;
+}
+
+.icon-single {
+  align-items: center;
+  justify-content: center;
+}
+.icon-single span {
+  width: 16px;
+  height: 22px;
+}
+
+.mt-8 {
+  margin-top: 8px;
+  display: inline-block;
+}
+
+.rules-dialog {
+  width: min(680px, 96vw);
+}
+
+.rules-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: #f8fafc;
+}
+
+.rule-block {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.rule-block h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--primary);
+}
+
+.rule-block ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.rule-block code {
+  background: #f1f5f9;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
 /* Print CSS */
 .print-only {
   display: none;

@@ -1,9 +1,9 @@
 /**
- * Auto card boundary detector, perspective warp (homography), and print filters.
- * Designed for 100% client-side execution with zero external dependencies.
+ * Universal client-side document boundary detector, perspective warp (homography),
+ * document type classifier (ID-1 card vs A4/A5/Passport/Custom), and print filters.
  */
 
-export const CARD_ASPECT_RATIO = 85.6 / 53.98; // Standard ISO/IEC 7810 ID-1 (~1.58577)
+export const CARD_ASPECT_RATIO = 85.6 / 53.98; // ISO/IEC 7810 ID-1 (~1.58577)
 
 /**
  * Loads an image File or URL into an HTMLImageElement.
@@ -25,15 +25,19 @@ export function loadImageFromFile(file) {
 }
 
 /**
- * Automatically detects the 4 corners of an ID card / license in normalized [0..1] coordinates.
- * Returns { corners: [{x,y}x4], confidence: 'high'|'medium'|'fallback', isPortraitCard: boolean }
- * Order of corners: Top-Left, Top-Right, Bottom-Right, Bottom-Left.
+ * Automatically detects the 4 corners of ANY rectangular document/card in normalized [0..1] coords.
+ * Uses a dual-cue approach:
+ *   1) Border-median color & luminance contrast (handles dark/wood/colored desks)
+ *   2) Sobel edge loop + exterior flood-fill (handles white paper on light desks & shadows)
+ * Picks the highest-scoring quadrilateral by rectangularity + edge gradient support.
  */
 export function detectCardCorners(img) {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
   const maxDim = 320;
-  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
-  const w = Math.max(32, Math.round((img.naturalWidth || img.width) * scale));
-  const h = Math.max(32, Math.round((img.naturalHeight || img.height) * scale));
+  const scale = Math.min(1, maxDim / Math.max(natW, natH));
+  const w = Math.max(32, Math.round(natW * scale));
+  const h = Math.max(32, Math.round(natH * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -42,7 +46,103 @@ export function detectCardCorners(img) {
   ctx.drawImage(img, 0, 0, w, h);
   const { data } = ctx.getImageData(0, 0, w, h);
 
-  // 1. Sample outer border pixels to estimate background color
+  // Grayscale & Sobel gradient magnitude (used both for Candidate 2 and for scoring)
+  const gray = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const idx = i * 4;
+    gray[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+  }
+  const grad = computeSobelGradient(gray, w, h);
+
+  const candidates = [];
+
+  // Candidate A: Border color/luminance distance
+  const maskA = buildBorderDistanceMask(data, gray, w, h);
+  if (maskA) {
+    const candA = extractQuadCandidate(maskA, grad, w, h);
+    if (candA) candidates.push(candA);
+  }
+
+  // Candidate B: Sobel-edge enclosed document mask (handles white-on-white paper / shadows)
+  const maskB = buildSobelEnclosedMask(grad, w, h);
+  if (maskB) {
+    const candB = extractQuadCandidate(maskB, grad, w, h);
+    if (candB) candidates.push(candB);
+  }
+
+  if (candidates.length === 0) {
+    return buildFallbackResult(natW, natH);
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+
+  if (best.score < 0.28) {
+    return buildFallbackResult(natW, natH);
+  }
+
+  const normalized = best.corners.map((p) => ({
+    x: clamp(p.x / w, 0, 1),
+    y: clamp(p.y / h, 0, 1),
+  }));
+
+  const classified = classifyQuad(normalized, natW, natH);
+  return {
+    corners: normalized,
+    confidence: best.score >= 0.55 ? 'high' : 'medium',
+    ...classified,
+  };
+}
+
+/**
+ * Classifies a normalized quad [TL, TR, BR, BL] into document type & true aspect ratio.
+ */
+export function classifyQuad(corners, natW, natH) {
+  const pts = corners.map((c) => ({ x: c.x * natW, y: c.y * natH }));
+  const topW = dist(pts[0], pts[1]);
+  const botW = dist(pts[3], pts[2]);
+  const leftH = dist(pts[0], pts[3]);
+  const rightH = dist(pts[1], pts[2]);
+  const avgW = Math.max(1, (topW + botW) / 2);
+  const avgH = Math.max(1, (leftH + rightH) / 2);
+
+  const isPortraitOriented = avgH > avgW * 1.05;
+  const longOverShort = Math.max(avgW, avgH) / Math.min(avgW, avgH);
+
+  let docType = 'custom';
+  if (longOverShort >= 1.46 && longOverShort <= 1.74) {
+    docType = 'id_card'; // CCCD, CMND, GPLX, BHYT (ID-1 ~1.586)
+  } else if (longOverShort >= 1.24 && longOverShort < 1.46) {
+    docType = 'paper_a4_a5'; // A4/A5 (~1.414), Passport spread (~1.42), Dang ky xe
+  }
+
+  return {
+    docType,
+    aspectRatio: avgW / avgH, // width / height as currently oriented in image
+    longOverShort,
+    isPortraitCard: docType === 'id_card' && isPortraitOriented,
+    isPortraitDoc: isPortraitOriented,
+  };
+}
+
+function buildFallbackResult(natW, natH) {
+  // Check if the uploaded image itself already matches ID-1 or A4/A5 proportions closely
+  const imgRatio = Math.max(natW, natH) / Math.max(1, Math.min(natW, natH));
+  const corners = [
+    { x: 0.02, y: 0.02 },
+    { x: 0.98, y: 0.02 },
+    { x: 0.98, y: 0.98 },
+    { x: 0.02, y: 0.98 },
+  ];
+  const classified = classifyQuad(corners, natW, natH);
+  return {
+    corners,
+    confidence: imgRatio >= 1.25 && imgRatio <= 1.72 ? 'medium' : 'fallback',
+    ...classified,
+  };
+}
+
+function buildBorderDistanceMask(data, gray, w, h) {
   const borderR = [];
   const borderG = [];
   const borderB = [];
@@ -63,25 +163,17 @@ export function detectCardCorners(img) {
   const medR = median(borderR);
   const medG = median(borderG);
   const medB = median(borderB);
-
-  // Compute color distance map from border median (weighted RGB + luminance diff)
   const bgLum = 0.299 * medR + 0.587 * medG + 0.114 * medB;
+
   const distMap = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const idx = i * 4;
-    const r = data[idx];
-    const g = data[idx + 1];
-    const b = data[idx + 2];
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const colorDist = Math.abs(r - medR) + Math.abs(g - medG) + Math.abs(b - medB);
-    const lumDist = Math.abs(lum - bgLum) * 1.5;
+    const colorDist = Math.abs(data[idx] - medR) + Math.abs(data[idx + 1] - medG) + Math.abs(data[idx + 2] - medB);
+    const lumDist = Math.abs(gray[i] - bgLum) * 1.5;
     distMap[i] = colorDist * 0.6 + lumDist * 0.4;
   }
 
-  // Smooth distance map with 3x3 box filter to suppress fine table/wood grain
   const smooth = boxBlur3x3(distMap, w, h);
-
-  // Compute Otsu threshold on smooth map (quantized 0..255)
   let maxVal = 1;
   for (let i = 0; i < smooth.length; i++) {
     if (smooth[i] > maxVal) maxVal = smooth[i];
@@ -91,9 +183,8 @@ export function detectCardCorners(img) {
     quant[i] = Math.min(255, Math.round((smooth[i] / maxVal) * 255));
   }
   const otsuBin = otsuThreshold(quant);
-  const threshold = Math.max(22, (otsuBin / 255) * maxVal);
+  const threshold = Math.max(20, (otsuBin / 255) * maxVal);
 
-  // Binary mask
   let mask = new Uint8Array(w * h);
   let fgCount = 0;
   for (let i = 0; i < smooth.length; i++) {
@@ -102,27 +193,97 @@ export function detectCardCorners(img) {
       fgCount++;
     }
   }
-
-  // If almost nothing or almost everything is foreground, try fallback
   const fgRatio = fgCount / (w * h);
-  if (fgRatio < 0.08 || fgRatio > 0.94) {
-    return buildFallbackCorners(w, h);
-  }
+  if (fgRatio < 0.08 || fgRatio > 0.95) return null;
 
-  // Morphological closing (dilate then erode) to fill text/photo holes inside the card
   mask = morphDilate(mask, w, h, 3);
   mask = morphErode(mask, w, h, 3);
-  // Small opening to remove stray background noise
   mask = morphErode(mask, w, h, 1);
   mask = morphDilate(mask, w, h, 1);
+  return mask;
+}
 
-  // Extract largest connected component
-  const comp = findLargestComponent(mask, w, h);
-  if (!comp || comp.area < w * h * 0.12) {
-    return buildFallbackCorners(w, h);
+function buildSobelEnclosedMask(grad, w, h) {
+  // Compute adaptive gradient threshold (82nd percentile)
+  const hist = new Uint32Array(256);
+  let maxG = 1;
+  for (let i = 0; i < grad.length; i++) {
+    if (grad[i] > maxG) maxG = grad[i];
+  }
+  for (let i = 0; i < grad.length; i++) {
+    hist[Math.min(255, Math.round((grad[i] / maxG) * 255))]++;
+  }
+  const target = grad.length * 0.84;
+  let acc = 0;
+  let bin = 60;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (acc >= target) {
+      bin = v;
+      break;
+    }
+  }
+  const thresh = Math.max(18, (bin / 255) * maxG);
+
+  let edges = new Uint8Array(w * h);
+  for (let i = 0; i < grad.length; i++) {
+    if (grad[i] >= thresh) edges[i] = 1;
+  }
+  // Dilate edges to seal small gaps on document borders
+  edges = morphDilate(edges, w, h, 2);
+
+  // Flood-fill exterior starting from the 4 corners & border edges
+  const visited = new Uint8Array(w * h);
+  const stack = new Int32Array(w * h);
+  let sp = 0;
+
+  const tryPush = (idx) => {
+    if (!edges[idx] && !visited[idx]) {
+      visited[idx] = 1;
+      stack[sp++] = idx;
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    tryPush(x);
+    tryPush((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    tryPush(y * w);
+    tryPush(y * w + (w - 1));
   }
 
-  // Extract boundary points of the largest component
+  while (sp > 0) {
+    const idx = stack[--sp];
+    const x = idx % w;
+    const y = (idx / w) | 0;
+    if (x > 0) tryPush(idx - 1);
+    if (x < w - 1) tryPush(idx + 1);
+    if (y > 0) tryPush(idx - w);
+    if (y < h - 1) tryPush(idx + w);
+  }
+
+  // Interior = not visited by exterior flood
+  let interior = new Uint8Array(w * h);
+  let count = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (!visited[i]) {
+      interior[i] = 1;
+      count++;
+    }
+  }
+  const ratio = count / (w * h);
+  if (ratio < 0.1 || ratio > 0.95) return null;
+
+  interior = morphErode(interior, w, h, 2);
+  interior = morphDilate(interior, w, h, 2);
+  return interior;
+}
+
+function extractQuadCandidate(mask, grad, w, h) {
+  const comp = findLargestComponent(mask, w, h);
+  if (!comp || comp.area < w * h * 0.12) return null;
+
   const boundary = [];
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
@@ -134,27 +295,19 @@ export function detectCardCorners(img) {
       }
     }
   }
+  if (boundary.length < 24) return null;
 
-  if (boundary.length < 20) {
-    return buildFallbackCorners(w, h);
-  }
-
-  // Convex hull
   const hull = convexHull(boundary);
-  if (hull.length < 4) {
-    return buildFallbackCorners(w, h);
-  }
+  if (hull.length < 4) return null;
 
-  // Minimum-area bounding rectangle from convex hull edges
   const rect = minAreaRect(hull);
+  const refined = refineQuadFromEdges(rect, boundary, Math.min(w, h) * 0.045);
+  const ordered = orderCorners(refined || rect);
 
-  // Refine each of the 4 sides using straight line fitting on boundary points near the middle 70% of each edge
-  const refinedCorners = refineQuadFromEdges(rect, boundary, Math.min(w, h) * 0.045);
-  const ordered = orderCorners(refinedCorners || rect);
+  const qArea = polygonArea(ordered);
+  const areaRatio = qArea / (w * h);
+  if (areaRatio < 0.12 || areaRatio > 0.96) return null;
 
-  // Validate quad area & aspect ratio
-  const area = polygonArea(ordered);
-  const areaRatio = area / (w * h);
   const topW = dist(ordered[0], ordered[1]);
   const botW = dist(ordered[3], ordered[2]);
   const leftH = dist(ordered[0], ordered[3]);
@@ -162,44 +315,57 @@ export function detectCardCorners(img) {
   const avgW = (topW + botW) / 2;
   const avgH = (leftH + rightH) / 2;
   const ratio = Math.max(avgW, avgH) / Math.max(1, Math.min(avgW, avgH));
+  if (ratio > 2.35) return null;
 
-  if (areaRatio < 0.12 || areaRatio > 0.96 || ratio < 1.15 || ratio > 2.2) {
-    return buildFallbackCorners(w, h);
+  // Rectangularity: how tightly the component fills its fitted quadrilateral
+  const rectangularity = Math.min(1, comp.area / Math.max(1, qArea));
+  if (rectangularity < 0.72) return null;
+
+  // Edge support: average Sobel gradient sampled along the 4 edges of the quad
+  const edgeScore = sampleQuadEdgeSupport(ordered, grad, w, h);
+
+  // Bonus if border isn't mostly touching image perimeter
+  let touchesPerimeter = 0;
+  for (const p of ordered) {
+    if (p.x <= 2 || p.x >= w - 3 || p.y <= 2 || p.y >= h - 3) touchesPerimeter++;
   }
+  const perimeterPenalty = touchesPerimeter >= 3 ? 0.18 : 0;
 
-  const normalized = ordered.map((p) => ({
-    x: clamp(p.x / w, 0, 1),
-    y: clamp(p.y / h, 0, 1),
-  }));
-
-  const isPortraitCard = avgH > avgW * 1.05;
-  const confidence = Math.abs(ratio - CARD_ASPECT_RATIO) < 0.25 ? 'high' : 'medium';
-
-  return { corners: normalized, confidence, isPortraitCard };
+  const score = rectangularity * 0.55 + Math.min(1, edgeScore / 45) * 0.45 - perimeterPenalty;
+  return { corners: ordered, score };
 }
 
-function buildFallbackCorners(w, h) {
-  const isPortrait = h > w;
-  return {
-    corners: [
-      { x: 0.06, y: 0.08 },
-      { x: 0.94, y: 0.08 },
-      { x: 0.94, y: 0.92 },
-      { x: 0.06, y: 0.92 },
-    ],
-    confidence: 'fallback',
-    isPortraitCard: isPortrait,
-  };
+function sampleQuadEdgeSupport(corners, grad, w, h) {
+  let sum = 0;
+  let samples = 0;
+  for (let e = 0; e < 4; e++) {
+    const a = corners[e];
+    const b = corners[(e + 1) % 4];
+    const steps = 24;
+    for (let s = 2; s < steps - 2; s++) {
+      const t = s / steps;
+      const cx = Math.round(a.x + (b.x - a.x) * t);
+      const cy = Math.round(a.y + (b.y - a.y) * t);
+      // Max gradient in small 3x3 neighborhood
+      let localMax = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = clamp(cx + dx, 0, w - 1);
+          const yy = clamp(cy + dy, 0, h - 1);
+          const g = grad[yy * w + xx];
+          if (g > localMax) localMax = g;
+        }
+      }
+      sum += localMax;
+      samples++;
+    }
+  }
+  return samples ? sum / samples : 0;
 }
 
 /**
- * Warps the input image from its 4 normalized corners onto a clean landscape ID-1 canvas,
- * and applies optional rotation (0, 90, 180, 270) and print filters.
- *
- * @param {HTMLImageElement} img
- * @param {Array<{x:number,y:number}>} corners Normalized [TL, TR, BR, BL]
- * @param {Object} options
- * @returns {HTMLCanvasElement}
+ * Warps the input image from its 4 normalized corners onto a straightened canvas.
+ * Supports ID-1 fixed ratio (85.6:53.98) OR preserving true document aspect ratio (A4/A5/Passport/Custom).
  */
 export function warpAndEnhanceCard(img, corners, options = {}) {
   const {
@@ -207,29 +373,44 @@ export function warpAndEnhanceCard(img, corners, options = {}) {
     filter = 'original', // 'original' | 'bw' | 'scan'
     brightness = 0, // -50..50
     contrast = 0, // -50..50
-    cornerRadiusRatio = 0.037, // Standard ID-1 rounded corner (~3.18mm / 85.6mm)
-    targetWidth = 1284, // ~381 DPI for 85.6mm
+    docMode = 'id_card', // 'id_card' | 'paper_a4_a5' | 'custom'
+    cornerRadiusRatio = docMode === 'id_card' ? 0.037 : 0,
+    targetWidth = 1284,
   } = options;
 
   const natW = img.naturalWidth || img.width;
   const natH = img.naturalHeight || img.height;
 
-  // Source corners in pixels
   const srcPts = corners.map((c) => ({ x: c.x * natW, y: c.y * natH }));
 
-  // Rotate corner mapping by rotationDeg (90 deg steps) so user can orient card cleanly
   const rotSteps = (((Math.round(rotationDeg / 90) % 4) + 4) % 4);
   const rotatedSrc = [];
   for (let i = 0; i < 4; i++) {
     rotatedSrc.push(srcPts[(i - rotSteps + 4) % 4]);
   }
 
-  // Output card is always standard landscape ID-1 (85.6 : 53.98)
-  const outW = targetWidth;
-  const outH = Math.round(targetWidth / CARD_ASPECT_RATIO);
+  let outW = targetWidth;
+  let outH;
+  if (docMode === 'id_card') {
+    outH = Math.round(targetWidth / CARD_ASPECT_RATIO);
+  } else {
+    // Preserve true aspect ratio of the rotated quad
+    const topW = dist(rotatedSrc[0], rotatedSrc[1]);
+    const botW = dist(rotatedSrc[3], rotatedSrc[2]);
+    const leftH = dist(rotatedSrc[0], rotatedSrc[3]);
+    const rightH = dist(rotatedSrc[1], rotatedSrc[2]);
+    const wAvg = Math.max(1, (topW + botW) / 2);
+    const hAvg = Math.max(1, (leftH + rightH) / 2);
+    const ratio = wAvg / hAvg;
+    if (ratio >= 1) {
+      outW = targetWidth;
+      outH = Math.max(200, Math.round(targetWidth / ratio));
+    } else {
+      outH = targetWidth;
+      outW = Math.max(200, Math.round(targetWidth * ratio));
+    }
+  }
 
-  // Draw source image onto an offscreen canvas to read pixels
-  // Downscale very huge source photos slightly (max 2400px) for fast responsiveness while keeping crisp 300+ DPI
   const maxSrcDim = 2400;
   const srcScale = Math.min(1, maxSrcDim / Math.max(natW, natH));
   const sw = Math.round(natW * srcScale);
@@ -250,7 +431,6 @@ export function warpAndEnhanceCard(img, corners, options = {}) {
     { x: 0, y: outH },
   ];
 
-  // Homography mapping destination (x,y) -> source (u,v)
   const H = computeHomography(dstPts, scaledSrcPts);
 
   const outCanvas = document.createElement('canvas');
@@ -264,7 +444,6 @@ export function warpAndEnhanceCard(img, corners, options = {}) {
   const h3 = H[3], h4 = H[4], h5 = H[5];
   const h6 = H[6], h7 = H[7], h8 = H[8];
 
-  // Bilinear warp
   for (let y = 0; y < outH; y++) {
     for (let x = 0; x < outW; x++) {
       const denom = h6 * x + h7 * y + h8;
@@ -301,11 +480,9 @@ export function warpAndEnhanceCard(img, corners, options = {}) {
     }
   }
 
-  // Apply enhancement filters & brightness/contrast
   applyImageFilters(dst, outW, outH, filter, brightness, contrast);
   oCtx.putImageData(outImg, 0, 0);
 
-  // Clip rounded corners neatly onto white background
   if (cornerRadiusRatio > 0) {
     const rounded = document.createElement('canvas');
     rounded.width = outW;
@@ -330,12 +507,11 @@ function applyImageFilters(data, w, h, filter, brightness, contrast) {
   const cVal = (contrast / 100) * 100;
   const cFactor = (259 * (cVal + 255)) / (255 * (259 - cVal));
 
-  // For 'bw' (photocopy) and 'scan', sample 5th and 95th luminance percentiles for auto-levels
   let lowP = 0;
   let highP = 255;
   if (filter === 'bw' || filter === 'scan') {
     const hist = new Uint32Array(256);
-    const step = 4; // sample every 4th pixel for speed
+    const step = 4;
     let count = 0;
     for (let i = 0; i < w * h; i += step) {
       const idx = i * 4;
@@ -374,14 +550,11 @@ function applyImageFilters(data, w, h, filter, brightness, contrast) {
 
     if (filter === 'bw') {
       let lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      // Clean photocopy curve: stretch paper highlights to crisp white, keep text dark
       lum = ((lum - lowP) / (highP - lowP)) * 255;
-      // Gentle gamma boost for crisp readable photocopy
       lum = clamp(lum, 0, 255);
       lum = 255 * Math.pow(lum / 255, 0.85);
       r = g = b = lum;
     } else if (filter === 'scan') {
-      // Brighten background slightly while preserving color saturation
       const scale = 255 / Math.max(120, highP);
       r = clamp((r - lowP * 0.25) * scale, 0, 255);
       g = clamp((g - lowP * 0.25) * scale, 0, 255);
@@ -415,7 +588,25 @@ export function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// --- Math & Geometry Helpers ---
+// --- Math & Image Processing Helpers ---
+
+function computeSobelGradient(gray, w, h) {
+  const grad = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const gx =
+        -gray[i - w - 1] + gray[i - w + 1] +
+        -2 * gray[i - 1] + 2 * gray[i + 1] +
+        -gray[i + w - 1] + gray[i + w + 1];
+      const gy =
+        -gray[i - w - 1] - 2 * gray[i - w] - gray[i - w + 1] +
+        gray[i + w - 1] + 2 * gray[i + w] + gray[i + w + 1];
+      grad[i] = Math.hypot(gx, gy) * 0.25;
+    }
+  }
+  return grad;
+}
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -662,7 +853,6 @@ function refineQuadFromEdges(rect, boundary, tol) {
     const ux = dx / len;
     const uy = dy / len;
 
-    // Collect boundary points near the straight middle section [0.15..0.85] of edge
     const pts = [];
     for (const p of boundary) {
       const rx = p.x - a.x;
@@ -725,7 +915,6 @@ function intersectLines(l1, l2) {
 }
 
 function orderCorners(pts) {
-  // Sort by centroid angle, then rotate so Top-Left (smallest x+y) is index 0
   let cx = 0, cy = 0;
   for (const p of pts) {
     cx += p.x;
@@ -764,9 +953,6 @@ function dist(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/**
- * Computes 3x3 homography matrix mapping src[0..3] -> dst[0..3].
- */
 function computeHomography(src, dst) {
   const A = [];
   const B = [];

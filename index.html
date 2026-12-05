@@ -36,6 +36,9 @@
       <span class="privacy-pill" title="Toàn bộ ảnh được xử lý cục bộ trên trình duyệt của bạn">
         🔒 Xử lý 100% trên trình duyệt
       </span>
+      <button id="btnRulesGuide" class="btn btn-ghost" type="button">
+        Quy định photo VN
+      </button>
       <button id="btnPrint" class="btn btn-secondary" type="button" disabled>
         In trực tiếp
       </button>
@@ -125,6 +128,18 @@
             </div>
           </div>
         </div>
+
+        <div class="doc-mode-box">
+          <div class="doc-mode-top">
+            <span class="field-label" style="margin:0">Loại tài liệu tải lên</span>
+            <span id="docTypeDetected" class="doc-detected-pill">Tự nhận diện</span>
+          </div>
+          <div class="segmented" id="docModeGroup">
+            <button type="button" class="seg-btn active" data-doc-mode="auto">Tự nhận diện</button>
+            <button type="button" class="seg-btn" data-doc-mode="id_card">Thẻ CCCD/GPLX</button>
+            <button type="button" class="seg-btn" data-doc-mode="paper_a4_a5">Giấy A4/A5</button>
+          </div>
+        </div>
       </section>
 
       <!-- Step 2: Filter & Enhance -->
@@ -156,6 +171,9 @@
       <section class="panel">
         <div class="panel-header">
           <h2>3. Khổ giấy &amp; Bố cục</h2>
+          <button id="btnCertPreset" class="link-btn" type="button" title="Đặt nhanh A4 dọc, tỷ lệ 1:1, chừa vùng đóng dấu chứng thực theo NĐ 23/2015">
+            ★ Chuẩn chứng thực A4
+          </button>
         </div>
 
         <div class="two-col">
@@ -216,6 +234,16 @@
               <div class="layout-desc">Tiết kiệm giấy cắt đôi</div>
             </div>
           </button>
+
+          <button type="button" class="layout-card full-span" data-layout="fit_single">
+            <div class="layout-icon icon-single">
+              <span></span>
+            </div>
+            <div>
+              <div class="layout-name">Vừa khít 1 trang (Giấy tờ A4/A5, Hộ chiếu, Khai sinh…)</div>
+              <div class="layout-desc">Giữ nguyên tỷ lệ tài liệu và căn đều lề in</div>
+            </div>
+          </button>
         </div>
 
         <span class="field-label mt-12">Kích thước thẻ khi in</span>
@@ -246,7 +274,14 @@
             <input id="chkGuides" type="checkbox" checked />
             <span>Dấu căn cắt &amp; đường chia nửa trang</span>
           </label>
+          <label class="checkbox-row">
+            <input id="chkStampZone" type="checkbox" checked />
+            <span>Hiện vùng dự kiến đóng dấu chứng thực (~5×7 cm)</span>
+          </label>
         </div>
+        <button id="btnRulesGuideMobile" class="link-btn mt-8" type="button">
+          Xem quy định photo &amp; chứng thực VN (NĐ 23/2015 &amp; 07/2025) →
+        </button>
       </section>
 
       <button id="btnMobileGoPreview" type="button" class="btn btn-secondary mobile-only-btn">
@@ -323,6 +358,53 @@
         <div class="modal-footer-right">
           <button id="btnModalCancel" type="button" class="btn btn-secondary">Hủy</button>
           <button id="btnModalApply" type="button" class="btn btn-primary">Áp dụng &amp; Cắt phẳng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vietnam Photocopy & Certification Rules Modal -->
+  <div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog rules-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="rulesModalTitle">Quy chuẩn photo &amp; chứng thực giấy tờ tại Việt Nam</h3>
+          <p>Tổng hợp theo Nghị định 23/2015/NĐ-CP và Nghị định 07/2025/NĐ-CP (hiệu lực 09/01/2025)</p>
+        </div>
+        <button id="btnCloseRules" type="button" class="icon-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="rules-body">
+        <div class="rule-block">
+          <h4>1. Thẻ cứng 2 mặt (CCCD, Thẻ Căn cước, CMND, GPLX, BHYT)</h4>
+          <ul>
+            <li><strong>Cùng 1 mặt giấy A4:</strong> Bắt buộc photo cả mặt trước và mặt sau lên <strong>cùng 1 mặt của tờ giấy A4</strong> (không tách 2 tờ, không in đảo mặt).</li>
+            <li><strong>Giữ nguyên tỷ lệ 1:1 (100%):</strong> Kích thước chuẩn thẻ là <code>85.6 × 54 mm</code>. Không phóng to quá khổ hoặc thu quá nhỏ; phải rõ ảnh chân dung, số định danh, chữ và mã QR.</li>
+            <li><strong>Không cắt rời tờ A4:</strong> Khi đi chứng thực bản sao, phải giữ nguyên tờ A4 để cán bộ tư pháp/công chứng ghi lời chứng và đóng dấu.</li>
+          </ul>
+        </div>
+        <div class="rule-block">
+          <h4>2. Chừa vùng đóng dấu &amp; lời chứng (Chứng thực / Công chứng)</h4>
+          <ul>
+            <li>Nên đặt 2 mặt thẻ gọn ở <strong>nửa trên tờ A4</strong> (bấm nút <strong>★ Chuẩn chứng thực A4</strong>), chừa khoảng trống phía dưới (ít nhất <code>5 × 7 cm</code>) để đóng khung lời chứng, ký tên và đóng dấu tròn mà không đè lên thông tin thẻ.</li>
+            <li>Với hồ sơ nhiều trang từ 02 tờ A4 trở lên, lời chứng đặt ở <strong>trang cuối</strong> và đóng <strong>dấu giáp lai</strong> mép phải (tối đa 5 tờ/dấu).</li>
+          </ul>
+        </div>
+        <div class="rule-block">
+          <h4>3. Giấy tờ khổ lớn &amp; Cập nhật mới theo NĐ 07/2025/NĐ-CP</h4>
+          <ul>
+            <li><strong>Hộ chiếu, Giấy khai sinh, Đăng ký xe, Sổ đỏ:</strong> Chọn chế độ <strong>Giấy A4/A5</strong> hoặc <strong>Tự nhận diện</strong> để giữ đúng tỷ lệ tài liệu, không bị bóp méo theo khung thẻ.</li>
+            <li><strong>UBND cấp xã (từ 09/01/2025):</strong> Được chứng thực bản sao từ bản chính đối với cả giấy tờ do cơ quan nước ngoài hoặc liên kết nước ngoài cấp.</li>
+            <li><strong>Căn cước điện tử:</strong> Được chấp nhận xuất trình khi thực hiện thủ tục chứng thực; khi đối chiếu bản sao vẫn cần mang theo bản chính giấy tờ cần sao y.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-left">
+          <button id="btnRulesApplyCert" type="button" class="btn btn-secondary">Áp dụng bố cục Chuẩn chứng thực A4</button>
+        </div>
+        <div class="modal-footer-right">
+          <button id="btnRulesOk" type="button" class="btn btn-primary">Đã hiểu</button>
         </div>
       </div>
     </div>
