@@ -69,6 +69,12 @@ label {
   align-items: center;
   gap: 11px;
   min-width: 0;
+  flex: 1;
+}
+
+.brand > div:last-child {
+  min-width: 0;
+  flex: 1;
 }
 
 .brand-icon {
@@ -175,6 +181,7 @@ label {
   font-weight: 600;
   cursor: pointer;
   border-radius: 6px;
+  white-space: nowrap;
 }
 
 .link-btn:hover {
